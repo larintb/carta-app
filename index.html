@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Carta Scroll Infinita</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            height: 1000vh;
+            background-color: #e5e7eb;
+            font-family: 'Georgia', serif;
+            overflow-x: hidden;
+        }
+
+        .fixed-stage {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            pointer-events: none;
+            z-index: 10;
+            perspective: 1200px;
+        }
+
+        /* --- SOBRE --- */
+        .envelope-wrapper {
+            position: relative;
+            width: 90vw; 
+            max-width: 500px; 
+            height: 300px;    
+            transform-style: preserve-3d; 
+            will-change: transform; 
+        }
+
+        .envelope-back {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #d1d5db;
+            border-radius: 0 0 10px 10px;
+            /* Fondo atrás */
+            transform: translateZ(-2px); 
+            z-index: 1;
+        }
+
+        .envelope-pocket {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #9ca3af;
+            clip-path: polygon(0 0, 50% 55%, 100% 0, 100% 100%, 0 100%);
+            /* Bolsillo al frente */
+            transform: translateZ(20px);
+            z-index: 10;
+            border-radius: 0 0 10px 10px;
+            pointer-events: none;
+        }
+        
+        .envelope-flap {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #aeb5bc;
+            clip-path: polygon(0 0, 50% 55%, 100% 0);
+            
+            /* La posición inicial se define en JS, pero empezamos en el frente */
+            transform-origin: top;
+            transform: translateZ(20px) rotateX(0deg); 
+            z-index: 11; 
+            will-change: transform;
+            backface-visibility: visible; 
+        }
+
+        /* --- CARTA --- */
+        .letter {
+            position: absolute;
+            top: 40px; 
+            left: 5%;        
+            width: 90%;       
+            height: 220px; 
+            background-color: #ffffff;
+            
+            /* La carta vive en Z=5px.
+               Estrategia: El bolsillo está en 20px (frente) y el fondo en -2px.
+               La solapa empieza en 20px pero se moverá a 1px al abrirse.
+               5px > 1px -> La carta tapa a la solapa abierta. CORRECTO.
+               20px > 5px -> El bolsillo tapa a la carta. CORRECTO. */
+            transform: translateZ(5px);
+            z-index: 5;       
+            
+            transform-style: preserve-3d;
+            transform-origin: top center;
+            will-change: transform;
+            border-radius: 4px 4px 0 0;
+            box-shadow: 0 -2px 10px rgba(0,0,0,0.1); 
+        }
+
+        .letter-section {
+            width: 100%;
+            height: 100%;
+            padding: 30px;
+            background-color: #ffffff;
+            background-image: linear-gradient(to bottom, #ffffff, #fdfbf7);
+            overflow: hidden;
+            backface-visibility: hidden;
+            position: relative;
+            border-bottom: 1px dashed #e5e7eb;
+        }
+
+        /* --- SKELETON LAYER (WIREFRAME) --- */
+        .skeleton-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #ffffff;
+            z-index: 20;
+            padding: 30px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            pointer-events: none;
+            opacity: 1; 
+            will-change: opacity;
+            transition: opacity 0.3s ease; /* Transición suave por si acaso */
+        }
+
+        .sk-block { background-color: #e5e7eb; border-radius: 4px; width: 100%; }
+        .sk-title { height: 24px; width: 70%; margin: 0 auto; }
+        .sk-line { height: 12px; }
+        .sk-line-short { height: 12px; width: 60%; }
+        .sk-img { height: 120px; width: 100%; border-radius: 4px; }
+        
+        .real-content { opacity: 1; }
+
+        .fold-container {
+            position: absolute;
+            top: 100%; 
+            left: 0;
+            width: 100%;
+            height: 100%; 
+            transform-origin: top center;
+            transform: rotateX(-179deg);
+            transform-style: preserve-3d;
+            backface-visibility: hidden;
+            box-shadow: inset 0 10px 20px -10px rgba(0,0,0,0.2);
+        }
+
+        .img-placeholder {
+            width: 100%;
+            height: 120px;
+            background-color: #f3f4f6;
+            border-radius: 4px;
+            margin: 10px 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #9ca3af;
+            font-size: 0.8rem;
+            border: 2px dashed #d1d5db;
+        }
+        
+        .letter-content { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+
+        .handwritten {
+            font-family: 'Courier New', Courier, monospace;
+            color: #374151;
+            line-height: 1.5;
+            font-size: 13px;
+            text-align: left;
+        }
+
+        h2 { font-size: 1.2rem; color: #1f2937; margin-bottom: 0.2rem; text-align: center; }
+        
+        .scroll-indicator {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #6b7280;
+            animation: bounce 2s infinite;
+            z-index: 50;
+            background: rgba(255,255,255,0.9);
+            padding: 8px 16px;
+            border-radius: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            font-weight: bold;
+            font-size: 0.8rem;
+            letter-spacing: 1px;
+        }
+        
+        @keyframes bounce {
+            0%, 20%, 50%, 80%, 100% {transform: translateX(-50%) translateY(0);}
+            40% {transform: translateX(-50%) translateY(-10px);}
+            60% {transform: translateX(-50%) translateY(-5px);}
+        }
+    </style>
+</head>
+<body>
+
+    <div class="fixed top-10 left-0 w-full text-center text-gray-500 z-0 px-4 pointer-events-none">
+        <h1 class="text-2xl font-bold mb-2">Carta Interactiva</h1>
+        <p class="text-sm">Scroll para desvelar</p>
+    </div>
+
+    <div class="fixed-stage">
+        <div class="envelope-wrapper" id="envelopeWrapper">
+            <div class="envelope-back"></div>
+            
+            <!-- CARTA PRINCIPAL -->
+            <div class="letter" id="letter">
+                <div class="letter-section">
+                    <!-- Wireframe Layer -->
+                    <div class="skeleton-layer" id="sk1">
+                        <div class="sk-block sk-title"></div>
+                        <div class="sk-block" style="height: 2px; width: 30px; margin: 10px auto;"></div>
+                        <div class="sk-block sk-line"></div>
+                        <div class="sk-block sk-line"></div>
+                        <div class="sk-block sk-line-short mx-auto"></div>
+                        <div class="sk-block sk-line mt-4"></div>
+                    </div>
+                    
+                    <!-- Real Content -->
+                    <div class="letter-content justify-center real-content">
+                        <h2 class="font-serif">Hola, Explorador</h2>
+                        <div class="w-8 h-0.5 bg-red-400 mx-auto my-2"></div>
+                        <p class="handwritten text-center">
+                            Lo que ves ahora es el render final.<br>
+                            Antes, era solo un boceto.
+                        </p>
+                        <p class="text-xs text-gray-400 text-center mt-4">⬇️ Despliega para ver más</p>
+                    </div>
+                </div>
+
+                <!-- PLIEGUE 1 -->
+                <div class="fold-container" id="fold1">
+                    <div class="letter-section">
+                        <div class="skeleton-layer" id="sk2">
+                            <div class="sk-block sk-line-short"></div>
+                            <div class="sk-block sk-line"></div>
+                            <div class="sk-block sk-img"></div>
+                        </div>
+
+                        <div class="letter-content real-content">
+                            <p class="handwritten">
+                                <strong>Capítulo 1: El Viaje</strong><br>
+                                Aquí comienza la aventura. La carta se ha extendido para contarte más detalles.
+                            </p>
+                            <div class="img-placeholder"></div>
+                        </div>
+                    </div>
+
+                    <!-- PLIEGUE 2 -->
+                    <div class="fold-container" id="fold2">
+                        <div class="letter-section">
+                            <div class="skeleton-layer" id="sk3">
+                                <div class="sk-block sk-line-short"></div>
+                                <div class="sk-block sk-line"></div>
+                                <div class="sk-block sk-img"></div>
+                            </div>
+
+                            <div class="letter-content real-content">
+                                <p class="handwritten">
+                                    <strong>Capítulo 2: Recuerdos</strong><br>
+                                    El recuerdo de la familia siempre viaja con nosotros.
+                                </p>
+                                <div class="img-placeholder">[Foto Familiar]</div>
+                            </div>
+
+                            <!-- PLIEGUE 3 -->
+                            <div class="fold-container" id="fold3">
+                                <div class="letter-section">
+                                    <div class="skeleton-layer" id="sk4">
+                                        <div class="sk-block sk-line"></div>
+                                        <div class="sk-block sk-line"></div>
+                                        <div class="mt-auto text-center">
+                                            <div class="sk-block sk-line-short mx-auto"></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="letter-content justify-between real-content">
+                                        <div class="handwritten">
+                                            <p><strong>Epílogo</strong><br>Gracias por leer hasta el final.</p>
+                                            <p class="mt-2">Este diseño permite contar historias largas sin perder elegancia.</p>
+                                        </div>
+                                        <div class="text-center">
+                                            <p class="text-xs text-gray-400">Fin del mensaje</p>
+                                            <div class="text-2xl mt-2">❤️</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div> 
+                        </div>
+                    </div> 
+                </div> 
+            </div>
+            
+            <div class="envelope-pocket"></div>
+            <div class="envelope-flap" id="flap"></div>
+        </div>
+
+        <div class="scroll-indicator" id="scrollIndicator">SCROLL DOWN</div>
+    </div>
+
+    <div style="height: 1000vh;"></div>
+
+    <script>
+        const flap = document.getElementById('flap');
+        const letter = document.getElementById('letter');
+        const envelopeWrapper = document.getElementById('envelopeWrapper');
+        const scrollIndicator = document.getElementById('scrollIndicator');
+        const fold1 = document.getElementById('fold1');
+        const fold2 = document.getElementById('fold2');
+        const fold3 = document.getElementById('fold3');
+        const skLayers = document.querySelectorAll('.skeleton-layer');
+
+        window.addEventListener('scroll', () => {
+            const scrollTop = window.scrollY;
+            const docHeight = document.body.scrollHeight - window.innerHeight;
+            let scrollPercent = scrollTop / docHeight;
+            scrollPercent = Math.max(0, Math.min(1, scrollPercent));
+
+            const p1Start = 0, p1End = 0.1;      // Abrir
+            const p2Start = 0.08, p2End = 0.2;   // Salir
+            const p3Start = 0.2, p3End = 0.35;   // Zoom y Reveal
+            const p4Start = 0.35, p4End = 0.55;  // Fold 2
+            const p5Start = 0.55, p5End = 0.75;  // Fold 3
+
+            // --- 1. ABRIR SOLAPA (BISAGRA DESLIZANTE) ---
+            let flapRot = 0;
+            let flapZ = 20; // Empezamos en Z=20 (encima del bolsillo)
+
+            if (scrollPercent <= p1End) {
+                const prog = scrollPercent / p1End;
+                flapRot = prog * 180;
+                // Truco de magia: Mientras se abre, empujamos la bisagra hacia atrás.
+                // De 20px (frente) a 1px (justo detrás de la carta que está en 5px).
+                flapZ = 20 - (prog * 19); 
+            } else {
+                flapRot = 180;
+                flapZ = 1; // Se queda atrás
+            }
+            
+            // Aplicamos la rotación y el deslizamiento Z simultáneamente
+            flap.style.transform = `translateZ(${flapZ}px) rotateX(${flapRot}deg)`;
+            
+            // Ajustamos z-index para ayudar al navegador, aunque translateZ hace el trabajo duro
+            flap.style.zIndex = flapRot > 90 ? 1 : 11;
+
+
+            // --- 2. EYECTAR CARTA ---
+            let letterY_Base = 0;
+            if (scrollPercent > p2Start) {
+                const prog = Math.min(1, (scrollPercent - p2Start) / (p2End - p2Start));
+                letterY_Base = prog * -200; 
+            }
+
+            // --- 3. ZOOM + WIREFRAME REVEAL ---
+            let wrapperY = 0;
+            let letterScale = 1;
+            let fold1Rot = -179;
+            let letterScrollY = 0; 
+            let skeletonOpacity = 1;
+
+            if (scrollPercent > p3Start) {
+                const prog = Math.min(1, (scrollPercent - p3Start) / (p3End - p3Start));
+                const ease = 1 - Math.pow(1 - prog, 3);
+                
+                wrapperY = prog * -1500;
+                letterScale = 1 + (ease * 0.5); 
+                fold1Rot = -179 + (ease * 179);
+                
+                const targetOffset = 1300; 
+                letterScrollY = prog * targetOffset;
+                
+                // Lógica Wireframe: Desaparece al acercarse
+                if (prog > 0.6) {
+                    skeletonOpacity = 1 - ((prog - 0.6) * 2.5); // Desvanecer rápido al final
+                } else {
+                    skeletonOpacity = 1;
+                }
+            } else {
+                skeletonOpacity = 1;
+            }
+
+            skLayers.forEach(layer => {
+                layer.style.opacity = Math.max(0, skeletonOpacity);
+            });
+
+            // --- 4. DESPLIEGUE 2 ---
+            let fold2Rot = -179;
+            if (scrollPercent > p4Start) {
+                const prog = Math.min(1, (scrollPercent - p4Start) / (p4End - p4Start));
+                const ease = 1 - Math.pow(1 - prog, 3);
+                fold2Rot = -179 + (ease * 179);
+                letterScrollY -= (ease * 350); 
+            }
+
+            // --- 5. DESPLIEGUE 3 ---
+            let fold3Rot = -179;
+            if (scrollPercent > p5Start) {
+                const prog = Math.min(1, (scrollPercent - p5Start) / (p5End - p5Start));
+                const ease = 1 - Math.pow(1 - prog, 3);
+                fold3Rot = -179 + (ease * 179);
+                letterScrollY -= (ease * 350);
+            }
+
+            // --- APLICAR ---
+            envelopeWrapper.style.transform = `translateY(${wrapperY}px)`;
+            
+            const finalLetterY = letterY_Base + letterScrollY;
+            
+            // Carta en Z=5, siempre por delante de la solapa abierta (Z=1) y detrás del bolsillo (Z=20)
+            letter.style.transform = `translateY(${finalLetterY}px) translateZ(5px) scale(${letterScale})`;
+            
+            fold1.style.transform = `rotateX(${fold1Rot}deg)`;
+            fold2.style.transform = `rotateX(${fold2Rot}deg)`;
+            fold3.style.transform = `rotateX(${fold3Rot}deg)`;
+            
+            if (scrollPercent > 0.9) scrollIndicator.style.opacity = 0;
+            else scrollIndicator.style.opacity = 1;
+        });
+    </script>
+</body>
+</html>
